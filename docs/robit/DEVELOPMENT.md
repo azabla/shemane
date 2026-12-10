@@ -91,6 +91,57 @@ docker compose up -d --build
 The production image needs `spiral/roadrunner-http` and `spiral/roadrunner-cli` in `composer.lock`
 (see `BASELINE_AUDIT.md` §5). The dev overlay does not use RoadRunner.
 
+## Staging release gate
+
+The Docker workflow builds one candidate, checks the Vite manifest, and runs the candidate against a
+fresh MySQL 8.0 fixture. When publishing is enabled, it pushes that same tested image and records
+its `ghcr.io/…@sha256:…` reference in the job summary.
+
+Run the same check locally with a built image and a free port.
+
+```bash
+docker build -t shemane:candidate .
+SMOKE_HOST=shemane-staging.example.test SMOKE_PORT=18000 \
+  .github/scripts/smoke-serve.sh shemane:candidate
+```
+
+For staging, pin the candidate deployment and any migration job to the digest in the CI summary.
+Use a dedicated MySQL 8.0 database. Set `APP_ENV=staging`, `APP_NAME="Shemane Staging"`,
+`APP_URL` to the assigned staging URL, `DEFAULT_CURRENCY=USD`, and `STORE_COUNTRY=US` before
+migrating so the initial channel owns the staging hostname. Use the staging configuration for the
+application key and database credentials.
+
+```bash
+php artisan migrate --force --no-interaction
+php artisan db:seed --class=StagingStorefrontSeeder --force --no-interaction
+```
+
+The fixture creates `TEST-STOCK-001` with one unit at USD 20.00, a USD 5.00 flat method, and zero item
+tax. Subsequent seed runs preserve stock and orders. Use a separate fixture database for a clean
+rehearsal.
+
+Before routing staging traffic, verify the running candidate uses the digest recorded by CI. On
+Docker, set `candidate` to that full digest reference and `staging_container` to the candidate
+container name, then compare its configured reference and actual image ID.
+
+```bash
+test "$(docker container inspect -f '{{.Config.Image}}' "$staging_container")" = "$candidate"
+test "$(docker container inspect -f '{{.Image}}' "$staging_container")" = \
+  "$(docker image inspect -f '{{.Id}}' "$candidate")"
+```
+
+Run the HTTP gate against the candidate ingress. For a pre-cutover local forward, pass the intended
+channel hostname explicitly.
+
+```bash
+python3 .github/scripts/check-storefront.py "https://$staging_host"
+python3 .github/scripts/check-storefront.py http://127.0.0.1:18000 --host "$staging_host"
+```
+
+Both forms require HTTP 200 from `/health`, `/`, `/products`, `/products/test-stock-001`, and the
+referenced `/build/` assets. Keep the digest and gate output with the release record. A failed check
+blocks the traffic switch.
+
 ## Troubleshooting
 
 | Symptom | Check |

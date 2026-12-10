@@ -1,36 +1,70 @@
 #!/usr/bin/env bash
-# Starts the image as production would and waits for Octane to answer on 8000 and the health check to pass.
+# Start the candidate with a fresh MySQL staging fixture and exercise it through Octane.
 set -euo pipefail
 
 image=${1:?usage: smoke-serve.sh <image>}
+image_id=$(docker image inspect --format '{{.Id}}' "$image")
 port=${SMOKE_PORT:-18000}
-name=smoke-serve-$$
+host=${SMOKE_HOST:-shemane-staging.example.test}
+origin="http://127.0.0.1:$port"
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+network=
+mysql=
+app=
 
-cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+cleanup() {
+  if [[ -n "$app" ]]; then docker rm -fv "$app" >/dev/null 2>&1 || true; fi
+  if [[ -n "$mysql" ]]; then docker rm -fv "$mysql" >/dev/null 2>&1 || true; fi
+  if [[ -n "$network" ]]; then docker network rm "$network" >/dev/null 2>&1 || true; fi
+}
 trap cleanup EXIT
 
-docker run -d --name "$name" -p "127.0.0.1:$port:8000" \
-  -e APP_ENV=production -e APP_DEBUG=false \
-  -e APP_KEY="base64:$(head -c 32 /dev/urandom | base64)" \
-  -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/smoke.sqlite \
-  -e CACHE_DRIVER=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync \
-  -e LOG_CHANNEL=stderr \
-  "$image" >/dev/null
+network=$(docker network create "shemane-smoke-$$-$RANDOM")
+db_password=$(openssl rand -hex 24)
+mysql=$(docker run -d --network "$network" --network-alias mysql \
+  -e MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)" \
+  -e MYSQL_DATABASE=shemane_smoke -e MYSQL_USER=smoke -e MYSQL_PASSWORD="$db_password" \
+  mysql:8.0)
 
-for _ in $(seq 1 60); do
-  health=$(docker inspect -f '{{.State.Health.Status}}' "$name" 2>/dev/null || echo missing)
-  code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" || true)
-  if [ "$health" = healthy ] && [ "$code" != 000 ]; then
-    docker exec "$name" sh -c 'pgrep -x rr >/dev/null' || { echo "FAIL: port answers but rr is not running"; exit 1; }
-    echo "ok: rr serving on 8000 (HTTP $code), container $health"
-    exit 0
+for attempt in $(seq 1 60); do
+  if docker exec "$mysql" mysqladmin ping --protocol=tcp -h 127.0.0.1 --silent >/dev/null 2>&1; then
+    break
   fi
-  if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
-    echo "FAIL: container exited"; docker logs "$name" 2>&1 | tail -50; exit 1
+  if [[ "$attempt" == 60 || $(docker inspect -f '{{.State.Running}}' "$mysql") != true ]]; then
+    echo 'FAIL: MySQL did not become ready' >&2
+    docker logs --tail 50 "$mysql" >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+app_options=(
+  --network "$network"
+  -e APP_ENV=staging -e 'APP_NAME=Shemane Staging' -e APP_DEBUG=false
+  -e APP_URL="http://$host" -e APP_KEY="base64:$(openssl rand -base64 32)"
+  -e DEFAULT_CURRENCY=USD -e STORE_COUNTRY=US -e DB_CONNECTION=mysql -e DB_HOST=mysql
+  -e DB_DATABASE=shemane_smoke -e DB_USERNAME=smoke -e DB_PASSWORD="$db_password"
+  -e CACHE_DRIVER=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync
+  -e MAIL_MAILER=array -e LOG_CHANNEL=stderr
+)
+docker run --rm "${app_options[@]}" --entrypoint php "$image_id" artisan migrate --force --no-interaction
+docker run --rm "${app_options[@]}" --entrypoint php "$image_id" artisan db:seed \
+  --class=StagingStorefrontSeeder --force --no-interaction
+app=$(docker run -d "${app_options[@]}" -p "127.0.0.1:$port:8000" "$image_id")
+
+for attempt in $(seq 1 60); do
+  health=$(docker inspect -f '{{.State.Health.Status}}' "$app")
+  if [[ "$health" == healthy ]] && curl --noproxy '*' -fsS --max-time 5 -H "Host: $host" "$origin/health" >/dev/null 2>&1; then
+    break
+  fi
+  if [[ "$attempt" == 60 || $(docker inspect -f '{{.State.Running}}' "$app") != true ]]; then
+    echo "FAIL: candidate did not become healthy (Docker health: $health)" >&2
+    docker logs --tail 50 "$app" >&2
+    exit 1
   fi
   sleep 5
 done
 
-echo "FAIL: not healthy after 300s (health=$health, http=$code)"
-docker logs "$name" 2>&1 | tail -50
-exit 1
+docker exec "$app" pgrep -x rr >/dev/null
+python3 "$script_dir/check-storefront.py" "$origin" --host "$host"
+printf 'Storefront passed for %s (%s)\n' "$image" "$image_id"
