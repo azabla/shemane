@@ -94,43 +94,47 @@ jobs:
       # naming 32 assets while containing none of them. Both were invisible to a
       # build-exit-code check. The smoke step below is what those needed.
       - name: Build Docker image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
           load: true
           tags: liberu/ecommerce:ci-smoke
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test the image
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.imageid }}
         run: |
           set -euo pipefail
 
           # PHP must actually start, and the framework must boot. This is the
           # check that opcache.file_cache=60 would have failed for two years.
-          docker run --rm --entrypoint php liberu/ecommerce:ci-smoke \
+          docker run --rm --entrypoint php "$IMAGE_ID" \
             /var/www/html/artisan --version
 
           # Every required module must be in the image and valid, including those
           # Composer installs outside vendor/, which COPY . . cannot supply.
-          docker run --rm --entrypoint php liberu/ecommerce:ci-smoke \
+          docker run --rm --entrypoint php "$IMAGE_ID" \
             /var/www/html/artisan module:validate --strict
-          docker run --rm --entrypoint php liberu/ecommerce:ci-smoke \
+          docker run --rm --entrypoint php "$IMAGE_ID" \
             /var/www/html/artisan theme:validate
 
           # Every asset the vite manifest promises must be in the image. Both
           # layouts call @vite, so a manifest without its assets is a storefront
           # served with no CSS and no JS.
-          rm -rf /tmp/build-check
-          cid=$(docker create liberu/ecommerce:ci-smoke)
-          docker cp "$cid:/var/www/html/public/build" /tmp/build-check
-          docker rm -f "$cid" > /dev/null
+          check_dir=$(mktemp -d)
+          cid=$(docker create "$IMAGE_ID")
+          trap 'docker rm -fv "$cid" >/dev/null; rm -rf "$check_dir"' EXIT
+          docker cp "$cid:/var/www/html/public/build" "$check_dir/build"
 
-          python3 - <<'PY'
+          python3 - "$check_dir/build" <<'PY'
           import json, pathlib, sys
 
-          root = pathlib.Path("/tmp/build-check")
+          root = pathlib.Path(sys.argv[1])
           manifest = root / "manifest.json"
           if not manifest.is_file():
               sys.exit("FAIL: no vite manifest in the image")
@@ -139,25 +143,45 @@ jobs:
           if not entries:
               sys.exit("FAIL: vite manifest is empty")
 
-          missing = [e["file"] for e in entries.values() if not (root / e["file"]).is_file()]
+          assets = {
+              asset
+              for entry in entries.values()
+              for asset in [entry["file"], *entry.get("css", []), *entry.get("assets", [])]
+          }
+          missing = sorted(asset for asset in assets if not (root / asset).is_file())
           if missing:
-              sys.exit(f"FAIL: {len(missing)}/{len(entries)} assets in the manifest "
+              sys.exit(f"FAIL: {len(missing)}/{len(assets)} assets in the manifest "
                        f"are missing from the image, e.g. {missing[:5]}")
 
-          print(f"ok: {len(entries)} assets present, all referenced files exist")
+          print(f"ok: {len(assets)} assets present, all referenced files exist")
           PY
 
-      - name: Image serves through Octane and passes its health check
-        run: .github/scripts/smoke-serve.sh liberu/ecommerce:ci-smoke
+      - name: Serve the candidate storefront through Octane with MySQL
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.imageid }}
+        run: |
+          set -euo pipefail
+          .github/scripts/smoke-serve.sh "$IMAGE_ID"
+          printf 'Image `%s` passed the MySQL storefront release check.\n' "$IMAGE_ID" >> "$GITHUB_STEP_SUMMARY"
 
-      # Reuses the layers just built and verified; this only uploads them.
-      - name: Push Docker image
+      # Push the loaded, tested image so the staging candidate can be pinned by digest.
+      - name: Push the smoke-tested image
         if: env.PUBLISH == 'true'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.imageid }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              docker image tag "$IMAGE_ID" "$tag"
+              docker image push "$tag"
+            fi
+          done <<< "$TAGS"
+
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          candidate=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE_ID" |
+            awk -v prefix="$repository@sha256:" 'index($0, prefix) == 1 && !found { print; found = 1 }')
+          test -n "$candidate"
+          test "$(docker image inspect --format '{{.Id}}' "$candidate")" = "$IMAGE_ID"
+          printf 'Smoke-tested image `%s` published as `%s`.\n' "$IMAGE_ID" "$candidate" >> "$GITHUB_STEP_SUMMARY"
