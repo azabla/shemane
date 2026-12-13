@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Filament\App\Resources\Products\Pages\CreateProduct;
 use App\Filament\App\Resources\Products\ProductResource;
 use App\Models\ProductCategory;
 use App\Models\Store;
@@ -9,6 +10,8 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -29,7 +32,7 @@ class ProductFormCategoryTenancyTest extends TestCase
         ]);
     }
 
-    private function createProductPageAs(Team $team): string
+    private function loadCategoryOptionsAs(Team $team): Testable
     {
         // Over HTTP, so Filament's tenancy middleware runs. Authorization is
         // opened up to isolate the scoping from Shield's permission layer.
@@ -38,9 +41,11 @@ class ProductFormCategoryTenancyTest extends TestCase
         $team->users()->attach($user, ['role' => 'admin']);
         $this->actingAs($user);
 
-        return $this->get(ProductResource::getUrl('create', tenant: $team, panel: 'app'))
-            ->assertOk()
-            ->getContent();
+        $this->get(ProductResource::getUrl('create', tenant: $team, panel: 'app'))->assertOk();
+
+        // The searchable select loads its options when the dropdown opens.
+        return Livewire::test(CreateProduct::class)
+            ->call('callSchemaComponentMethod', 'form.category_id', 'getOptionsForJs');
     }
 
     private function otherMerchant(): Store
@@ -55,9 +60,7 @@ class ProductFormCategoryTenancyTest extends TestCase
     {
         $this->otherMerchant();
 
-        $body = $this->createProductPageAs(Team::factory()->create());
-
-        $this->assertStringNotContainsString('TheirCategory', $body);
+        $this->loadCategoryOptionsAs(Team::factory()->create())->assertReturned([]);
     }
 
     public function test_a_merchant_is_offered_only_their_own_categories(): void
@@ -66,9 +69,7 @@ class ProductFormCategoryTenancyTest extends TestCase
         $team = Team::factory()->create();
         $this->category(Store::factory()->create(['team_id' => $team->id]), 'OurCategory');
 
-        $body = $this->createProductPageAs($team);
-
-        $this->assertStringContainsString('OurCategory', $body);
-        $this->assertStringNotContainsString('TheirCategory', $body);
+        $this->loadCategoryOptionsAs($team)
+            ->assertReturned(fn (array $options): bool => array_column($options, 'label') === ['OurCategory']);
     }
 }
