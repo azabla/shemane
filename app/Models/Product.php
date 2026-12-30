@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -308,7 +309,7 @@ class Product extends Model implements Orderable
                 && $product->wasChanged('inventory_count')
                 && (int) $product->getOriginal('inventory_count') <= 0
                 && $product->inventory_count > 0) {
-                $product->notifyBackInStockSubscribers();
+                DB::afterCommit(fn () => $product->notifyBackInStockSubscribers());
             }
         });
 
