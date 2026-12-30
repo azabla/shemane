@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\OwnsTeamResources;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Shopper\ProductResource;
 use App\Models\Product;
 use App\Models\Store;
 use App\Services\ProductVariantService;
@@ -30,7 +31,8 @@ class ProductController extends Controller
         $perPage = min($perPage, 100); // Max 100 items per page
 
         // Staff see the whole catalogue; everyone else what the storefront lists.
-        $query = Product::query()->unless($this->isStaff($request), fn ($q) => $q->listed());
+        $isStaff = $this->isStaff($request);
+        $query = Product::query()->unless($isStaff, fn ($q) => $q->listed());
 
         // Apply search filter if provided
         if ($request->filled('search')) {
@@ -72,7 +74,7 @@ class ProductController extends Controller
         $products = $query->with(['category', 'images', 'variants'])->paginate($perPage);
         $products->getCollection()->each->append(['has_variants', 'price_range']);
 
-        return response()->json($products);
+        return response()->json($isStaff ? $products : $products->through(fn (Product $product) => new ProductResource($product)));
     }
 
     /**
@@ -80,13 +82,15 @@ class ProductController extends Controller
      */
     public function show(Request $request, string $identifier): JsonResponse
     {
+        $isStaff = $this->isStaff($request);
+
         // Try to find by ID if identifier is numeric, otherwise by slug
         $product = is_numeric($identifier)
             ? Product::with(['category', 'images', 'tags', 'review', 'rating', 'optionGroups.choices', 'variants'])
-                ->unless($this->isStaff($request), fn ($q) => $q->active())
+                ->unless($isStaff, fn ($q) => $q->active())
                 ->find($identifier)
             : Product::with(['category', 'images', 'tags', 'review', 'rating', 'optionGroups.choices', 'variants'])
-                ->unless($this->isStaff($request), fn ($q) => $q->active())
+                ->unless($isStaff, fn ($q) => $q->active())
                 ->where('slug', $identifier)
                 ->first();
 
@@ -97,9 +101,11 @@ class ProductController extends Controller
             ], 404);
         }
 
+        $product->append(['has_variants', 'price_range']);
+
         return response()->json([
             'success' => true,
-            'data' => $product->append(['has_variants', 'price_range']),
+            'data' => $isStaff ? $product : new ProductResource($product),
         ]);
     }
 

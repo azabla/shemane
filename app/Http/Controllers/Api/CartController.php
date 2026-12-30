@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\InvalidProductConfigurationException;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Shopper\CartItemResource;
 use App\Models\CartItem;
 use App\Models\Product;
 use App\Services\CartService;
@@ -25,7 +26,7 @@ class CartController extends Controller
         $items = $this->cart->for($request->user())->items();
 
         return response()->json([
-            'data' => $items,
+            'data' => CartItemResource::collection($items),
             'subtotal' => (float) $items->sum(fn (CartItem $i) => $i->price * $i->quantity),
         ]);
     }
@@ -52,7 +53,7 @@ class CartController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json(['data' => $item->load(['product', 'variant'])], 201);
+        return response()->json(['data' => new CartItemResource($item->load(['product', 'variant']))], 201);
     }
 
     public function update(Request $request, int $item): JsonResponse
@@ -70,7 +71,7 @@ class CartController extends Controller
             return $this->outOfStock((int) ($line->product_variant_id !== null ? $line->variant : $line->product)?->inventory_count);
         }
 
-        return response()->json(['data' => $line->load(['product', 'variant'])]);
+        return response()->json(['data' => new CartItemResource($line->load(['product', 'variant']))]);
     }
 
     public function destroy(Request $request, int $item): JsonResponse

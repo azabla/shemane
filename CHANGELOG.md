@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Enhanced project documentation and specifications
 
+### Security
+- The REST API returns an explicit list of fields to shoppers instead of whole records, and collections
+  list only the products the storefront lists. Staff responses are unchanged.
+
 ### Removed
 - The four Warranty and Claims packages (`liberusoftware/module-ecommerce-warranty-and-claims` and its
   `-api`, `-filament` and `-livewire` adapters) and their git submodules. Nothing in the application used

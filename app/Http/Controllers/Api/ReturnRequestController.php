@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Shopper\ReturnRequestResource;
 use App\Models\Order;
 use App\Models\ReturnRequest;
 use App\Support\StoreAccess;
@@ -23,14 +24,18 @@ class ReturnRequestController extends Controller
     {
         $query = ReturnRequest::with(['items', 'order'])->latest();
 
-        if (StoreAccess::allows($request->user(), TeamPermission::ORDERS_VIEW, null, 'view_any_order')) {
+        $isStaff = StoreAccess::allows($request->user(), TeamPermission::ORDERS_VIEW, null, 'view_any_order');
+
+        if ($isStaff) {
             // Returns carry no store of their own; the order's store scope narrows them.
             $query->whereHas('order')->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')));
         } else {
             $query->where('customer_id', $request->user()->id);
         }
 
-        return response()->json($query->paginate(15));
+        $returns = $query->paginate(15);
+
+        return response()->json($isStaff ? $returns : $returns->through(fn (ReturnRequest $return) => new ReturnRequestResource($return)));
     }
 
     /**
@@ -42,7 +47,9 @@ class ReturnRequestController extends Controller
         $isStaff = StoreAccess::allows($request->user(), TeamPermission::ORDERS_VIEW, $returnRequest->order, 'view_any_order');
         abort_unless($isStaff || (int) $returnRequest->customer_id === (int) $request->user()->id, 404);
 
-        return response()->json($returnRequest->load(['items', 'order']));
+        $returnRequest->load(['items', 'order']);
+
+        return response()->json($isStaff ? $returnRequest : new ReturnRequestResource($returnRequest));
     }
 
     /**
@@ -106,7 +113,7 @@ class ReturnRequestController extends Controller
 
         return response()->json([
             'message' => 'Return request submitted.',
-            'return' => $return->fresh()->load('items'),
+            'return' => new ReturnRequestResource($return->fresh()->load('items')),
         ], 201);
     }
 

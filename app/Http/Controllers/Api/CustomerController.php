@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Shopper\CustomerResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -15,7 +16,7 @@ class CustomerController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        return response()->json(['data' => $request->user()->getOrCreateCustomer()]);
+        return response()->json(['data' => new CustomerResource($request->user()->getOrCreateCustomer())]);
     }
 
     public function update(Request $request): JsonResponse
@@ -34,6 +35,6 @@ class CustomerController extends Controller
         $customer = $request->user()->getOrCreateCustomer();
         $customer->update($data);
 
-        return response()->json(['data' => $customer->fresh()]);
+        return response()->json(['data' => new CustomerResource($customer->fresh())]);
     }
 }

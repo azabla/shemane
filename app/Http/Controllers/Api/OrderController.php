@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Shopper\OrderResource;
 use App\Models\Order;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ class OrderController extends Controller
             ->latest()
             ->paginate($perPage);
 
-        return response()->json($orders);
+        return response()->json($orders->through(fn (Order $order) => new OrderResource($order)));
     }
 
     /**
@@ -38,6 +39,6 @@ class OrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Order not found'], 404);
         }
 
-        return response()->json(['success' => true, 'data' => $order]);
+        return response()->json(['success' => true, 'data' => new OrderResource($order)]);
     }
 }

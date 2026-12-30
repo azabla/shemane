@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\OwnsTeamResources;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Shopper\CollectionResource;
 use App\Models\ProductCollection;
 use App\Support\StoreAccess;
 use App\Support\TeamPermission;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -30,7 +32,7 @@ class CollectionController extends Controller
                 AllowedFilter::exact('id'),
             )
             ->allowedSorts('name', 'created_at', 'updated_at')
-            ->with('products');
+            ->with($this->products($request));
 
         // Check if pagination is requested
         if ($request->has('per_page')) {
@@ -38,7 +40,7 @@ class CollectionController extends Controller
             $collections = $query->paginate($perPage);
 
             return response()->json([
-                'data' => $collections->items(),
+                'data' => $this->present($request, $collections->getCollection()),
                 'links' => [
                     'first' => $collections->url(1),
                     'last' => $collections->url($collections->lastPage()),
@@ -58,7 +60,7 @@ class CollectionController extends Controller
             $collections = $query->get();
         }
 
-        return response()->json($collections);
+        return response()->json($this->present($request, $collections));
     }
 
     /**
@@ -101,12 +103,12 @@ class CollectionController extends Controller
     /**
      * Display the specified collection.
      */
-    public function show(string $idOrSlug): JsonResponse
+    public function show(Request $request, string $idOrSlug): JsonResponse
     {
         // Try to find by ID first, then by slug
         $collection = is_numeric($idOrSlug)
-            ? ProductCollection::with('products')->find($idOrSlug)
-            : ProductCollection::with('products')->where('slug', $idOrSlug)->first();
+            ? ProductCollection::with($this->products($request))->find($idOrSlug)
+            : ProductCollection::with($this->products($request))->where('slug', $idOrSlug)->first();
 
         if (! $collection) {
             return response()->json([
@@ -117,7 +119,7 @@ class CollectionController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $collection,
+            'data' => $this->isStaff($request) ? $collection : new CollectionResource($collection),
         ]);
     }
 
@@ -288,5 +290,21 @@ class CollectionController extends Controller
             'success' => true,
             'message' => 'Collection deleted successfully',
         ]);
+    }
+
+    /** Shoppers get only the products a storefront lists. */
+    private function products(Request $request): array
+    {
+        return $this->isStaff($request) ? ['products'] : ['products' => fn ($query) => $query->listed()];
+    }
+
+    private function present(Request $request, Collection $collections): mixed
+    {
+        return $this->isStaff($request) ? $collections : CollectionResource::collection($collections);
+    }
+
+    private function isStaff(Request $request): bool
+    {
+        return StoreAccess::allows($request->user(), TeamPermission::CATALOGUE_VIEW, null, 'view_any_product::collection');
     }
 }
