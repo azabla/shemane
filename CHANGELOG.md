@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Initial documentation structure with CHANGELOG, CONTRIBUTING, and SECURITY policies
+- The Robit Handloom storefront theme (`themes/robit`): colours, English and Amharic fonts, header, mobile
+  menu, footer, product card, and picture and film components. See `docs/robit/THEME.md`. New databases
+  start with it; an existing channel keeps its theme until it is changed under Stores → Channels.
 
 ### Changed
 - Enhanced project documentation and specifications

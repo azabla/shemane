@@ -35,6 +35,7 @@
         <server name="QUEUE_CONNECTION" value="sync" force="true"/>
         <server name="SOCIALSTREAM_PROVIDERS" value="bitbucket,facebook,github,gitlab,google,linkedin,linkedin-openid,slack,twitter-oauth-2" force="true"/>
         <server name="SESSION_DRIVER" value="array" force="true"/>
+        <server name="STOREFRONT_THEME" value="theme-ecommerce" force="true"/>
         <server name="TELESCOPE_ENABLED" value="false" force="true"/>
         <env name="APP_ENV" value="testing" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4" force="true"/>
@@ -46,6 +47,7 @@
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SOCIALSTREAM_PROVIDERS" value="bitbucket,facebook,github,gitlab,google,linkedin,linkedin-openid,slack,twitter-oauth-2" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="STOREFRONT_THEME" value="theme-ecommerce" force="true"/>
         <env name="TELESCOPE_ENABLED" value="false" force="true"/>
     </php>
 </phpunit>
