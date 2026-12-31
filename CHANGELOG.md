@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list only the products the storefront lists. Staff responses are unchanged.
 
 ### Fixed
+- The cart and checkout fit a phone screen instead of running off the right edge.
+- Checkout shows the chosen delivery price beside "Shipping" instead of over it.
 - Queued jobs and back-in-stock emails wait for the database transaction to commit, and are dropped when
   it rolls back.
 

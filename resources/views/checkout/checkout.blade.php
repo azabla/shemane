@@ -14,7 +14,7 @@
 
         <!-- Progress Steps -->
         <div class="flex items-center justify-center mb-8">
-            <div class="flex items-center space-x-4 text-sm">
+            <div class="flex items-center space-x-2 text-sm sm:space-x-4">
                 <div class="flex items-center text-muted">
                     <div class="w-8 h-8 rounded-full bg-primary-700 flex items-center justify-center mr-2">
                         <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -23,14 +23,14 @@
                     </div>
                     <span class="text-primary-700 font-medium">Cart</span>
                 </div>
-                <div class="w-12 h-0.5 bg-primary-700"></div>
+                <div class="hidden w-12 h-0.5 bg-primary-700 sm:block"></div>
                 <div class="flex items-center text-primary-700">
                     <div class="w-8 h-8 rounded-full bg-primary-700 flex items-center justify-center mr-2">
                         <span class="text-white font-bold text-xs">2</span>
                     </div>
                     <span class="font-semibold">Checkout</span>
                 </div>
-                <div class="w-12 h-0.5 bg-hairline"></div>
+                <div class="hidden w-12 h-0.5 bg-hairline sm:block"></div>
                 <div class="flex items-center text-muted">
                     <div class="w-8 h-8 rounded-full bg-hairline flex items-center justify-center mr-2">
                         <span class="text-muted font-bold text-xs">3</span>
@@ -512,7 +512,7 @@
 
         // Update shipping cost when shipping method changes
         const shippingMethodRadios = document.querySelectorAll('input[name="shipping_method_id"]');
-        const shippingCostElement = document.querySelector('#shipping-cost span');
+        const shippingCostElement = document.querySelector('#shipping-cost span:last-child');
         const totalAmountElement = document.getElementById('total-amount');
         const shippingCostInput = document.getElementById('shipping_cost_input');
         let subtotal = {{ $total }};

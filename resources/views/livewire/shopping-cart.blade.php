@@ -33,7 +33,7 @@
                 <ul class="divide-y divide-hairline border-y border-hairline">
                     @foreach ($items as $id => $item)
                         <li class="flex gap-4 py-6" wire:key="cart-item-{{ $id }}">
-                            <a href="{{ $item['url'] ?? '#' }}" class="block size-20 shrink-0 overflow-hidden rounded-lg border border-hairline bg-surface sm:size-24">
+                            <a href="{{ $item['url'] ?? '#' }}" tabindex="-1" aria-hidden="true" class="block size-20 shrink-0 overflow-hidden rounded-lg border border-hairline bg-surface sm:size-24">
                                 <img src="{{ $item['image'] ?: asset('images/placeholder-product.svg') }}" alt="" class="size-full object-cover">
                             </a>
 
@@ -56,7 +56,7 @@
                                     @endif
                                 </div>
 
-                                <div class="flex items-center gap-4 sm:flex-col sm:items-end">
+                                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 sm:flex-col sm:items-end">
                                     <div class="inline-flex items-center rounded-lg border border-stroke">
                                         <button type="button" class="btn btn-ghost btn-sm rounded-r-none px-3"
                                                 wire:click="updateQuantity('{{ $id }}', {{ max(1, $item['quantity'] - 1) }})"
